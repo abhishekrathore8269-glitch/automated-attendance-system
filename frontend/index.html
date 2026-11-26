@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Automated Attendance System for Rural Schools</title>
+  <!-- Tailwind CSS & FontAwesome -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    .offline-badge { animation: pulse 2s infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col font-sans">
+
+  <!-- Top Header / Navigation -->
+  <header class="bg-indigo-900 text-white shadow-md sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap justify-between items-center gap-4">
+      <div class="flex items-center space-x-3">
+        <div class="bg-indigo-700 p-2.5 rounded-xl shadow-inner">
+          <i class="fa-solid fa-graduation-cap text-2xl text-amber-400"></i>
+        </div>
+        <div>
+          <h1 class="text-xl font-bold tracking-tight">RuralEdu Attendance AI</h1>
+          <p class="text-xs text-indigo-200">AI-Enabled Offline-First Attendance Platform</p>
+        </div>
+      </div>
+
+      <!-- Offline Simulation Controls & Sync Status -->
+      <div class="flex items-center space-x-3">
+        <div id="connectivity-status" class="flex items-center space-x-2 bg-emerald-800/80 border border-emerald-500/50 px-3 py-1.5 rounded-full text-xs font-medium">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+          <span id="connectivity-text">Online Mode</span>
+        </div>
+
+        <button id="toggle-network-btn" onclick="toggleNetworkMode()" class="bg-indigo-700 hover:bg-indigo-600 text-xs px-3 py-1.5 rounded-lg border border-indigo-500 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-tower-broadcast"></i>
+          <span>Simulate Offline</span>
+        </button>
+
+        <button id="sync-now-btn" onclick="triggerSync()" class="bg-amber-500 hover:bg-amber-600 text-indigo-950 font-bold text-xs px-3 py-1.5 rounded-lg shadow transition flex items-center gap-1.5">
+          <i class="fa-solid fa-rotate"></i>
+          <span>Sync (<span id="pending-count">0</span>)</span>
+        </button>
+
+        <button id="sign-out-btn" type="button" onclick="logout()" class="relative z-[60] bg-rose-700 hover:bg-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-300 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow cursor-pointer" title="Sign out" aria-label="Sign out"><i class="fa-solid fa-right-from-bracket mr-1"></i>Sign out</button>
+        <!-- Teacher Profile Badge -->
+        <div class="border-l border-indigo-700 pl-3 flex items-center space-x-2">
+          <div class="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center font-bold text-sm text-amber-300">AS</div>
+          <div class="hidden sm:block text-left text-xs">
+            <div class="font-semibold">Ananya Sharma</div>
+            <div class="text-indigo-300">Teacher • Class 8-A</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="bg-indigo-950/60 border-t border-indigo-800/40">
+      <div class="max-w-7xl mx-auto px-4 flex overflow-x-auto space-x-1 sm:space-x-4">
+        <button onclick="switchTab('tab-take-attendance')" id="btn-tab-take-attendance" class="nav-tab py-2.5 px-3 border-b-2 border-amber-400 text-amber-300 font-semibold text-sm flex items-center gap-2 whitespace-nowrap">
+          <i class="fa-solid fa-clipboard-user"></i> Take Attendance
+        </button>
+        <button onclick="switchTab('tab-dashboard')" id="btn-tab-dashboard" class="nav-tab py-2.5 px-3 border-b-2 border-transparent text-indigo-200 hover:text-white font-medium text-sm flex items-center gap-2 whitespace-nowrap">
+          <i class="fa-solid fa-chart-line"></i> Dashboard & Analytics
+        </button>
+        <button onclick="switchTab('tab-ai-risk')" id="btn-tab-ai-risk" class="nav-tab py-2.5 px-3 border-b-2 border-transparent text-indigo-200 hover:text-white font-medium text-sm flex items-center gap-2 whitespace-nowrap">
+          <i class="fa-solid fa-brain text-pink-400"></i> AI Risk Prediction
+        </button>
+        <button onclick="switchTab('tab-notifications')" id="btn-tab-notifications" class="nav-tab py-2.5 px-3 border-b-2 border-transparent text-indigo-200 hover:text-white font-medium text-sm flex items-center gap-2 whitespace-nowrap">
+          <i class="fa-solid fa-bell"></i> Parent Alerts
+        </button>
+        <button onclick="switchTab('tab-students')" id="btn-tab-students" class="nav-tab py-2.5 px-3 border-b-2 border-transparent text-indigo-200 hover:text-white font-medium text-sm flex items-center gap-2 whitespace-nowrap">
+          <i class="fa-solid fa-users"></i> Student Roster & QRs
+        </button>
+        <button onclick="switchTab('tab-teachers')" id="btn-tab-teachers" class="nav-tab hidden py-2.5 px-3 border-b-2 border-transparent text-indigo-200 hover:text-white font-medium text-sm flex items-center gap-2 whitespace-nowrap">
+          <i class="fa-solid fa-chalkboard-user"></i> Manage Teachers
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="max-w-7xl mx-auto px-4 py-6 flex-1 w-full">
+
+    <!-- Offline Alert Banner (shown when offline mode is active) -->
+    <div id="offline-alert-banner" class="hidden mb-6 bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg shadow-sm">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center space-x-3">
+          <i class="fa-solid fa-triangle-exclamation text-amber-500 text-xl"></i>
+          <div>
+            <p class="font-bold text-amber-800">Offline-First Mode Active (No Internet)</p>
+            <p class="text-xs text-amber-700">Attendance is being saved directly to local SQLite storage on this device. When internet connectivity is restored, records will automatically sync to central database.</p>
+          </div>
+        </div>
+        <button onclick="triggerSync()" class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-1.5 rounded shadow">
+          Restore & Sync
+        </button>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- TAB 1: TAKE ATTENDANCE (QR, Face Recognition, Manual Roster)      -->
+    <!-- ================================================================= -->
+    <section id="tab-take-attendance" class="tab-content active space-y-6">
+      
+      <!-- Session Bar: Class & Date Selection -->
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-wrap justify-between items-center gap-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-500 mb-1">Select Class</label>
+            <select id="select-class" onchange="loadSessionData()" class="bg-slate-50 border border-slate-300 text-sm font-semibold rounded-lg px-3 py-2 text-slate-700 focus:ring-2 focus:ring-indigo-500">
+              <option value="CLS-8A" selected>Class 8 - Section A</option>
+              <option value="CLS-8B">Class 8 - Section B</option>
+              <option value="CLS-9A">Class 9 - Section A</option>
+              <option value="CLS-10A">Class 10 - Section A</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-500 mb-1">Session Date</label>
+            <input type="date" id="session-date" value="2026-08-31" onchange="loadSessionData()" class="bg-slate-50 border border-slate-300 text-sm font-semibold rounded-lg px-3 py-2 text-slate-700 focus:ring-2 focus:ring-indigo-500">
+          </div>
+        </div>
+
+        <!-- Quick Method Triggers -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="openQRModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-lg text-sm font-semibold shadow-sm flex items-center gap-2 transition">
+            <i class="fa-solid fa-qrcode"></i> Scan QR Code
+          </button>
+          <button onclick="openFaceModal()" class="bg-violet-600 hover:bg-violet-700 text-white px-3.5 py-2 rounded-lg text-sm font-semibold shadow-sm flex items-center gap-2 transition">
+            <i class="fa-solid fa-camera"></i> Face Recognition
+          </button>
+          <button onclick="saveAllRoster()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg text-sm font-semibold shadow-sm flex items-center gap-2 transition">
+            <i class="fa-solid fa-check-double"></i> Save Roster
+          </button>
+        </div>
+      </div>
+
+      <!-- Attendance Session Summary Card (matches Page 5 & 6) -->
+      <div class="bg-gradient-to-r from-slate-900 to-indigo-950 text-white p-5 rounded-2xl shadow-lg border border-slate-800">
+        <div class="flex flex-wrap justify-between items-center pb-3 border-b border-slate-700 mb-4">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-amber-400">Current Session Summary</span>
+            <h2 id="summary-header-text" class="text-xl font-bold font-mono">CLASS 8 - SECTION A</h2>
+          </div>
+          <div class="text-right text-xs text-slate-300">
+            <span id="summary-date-display">31 August 2026</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
+          <div class="bg-slate-800/60 p-3 rounded-xl border border-slate-700">
+            <div class="text-xs text-slate-400">Total Students</div>
+            <div id="stat-total" class="text-2xl font-black text-white mt-1">15</div>
+          </div>
+          <div class="bg-emerald-950/60 p-3 rounded-xl border border-emerald-800/50">
+            <div class="text-xs text-emerald-400">Present</div>
+            <div id="stat-present" class="text-2xl font-black text-emerald-400 mt-1">13</div>
+          </div>
+          <div class="bg-rose-950/60 p-3 rounded-xl border border-rose-800/50">
+            <div class="text-xs text-rose-400">Absent</div>
+            <div id="stat-absent" class="text-2xl font-black text-rose-400 mt-1">2</div>
+          </div>
+          <div class="bg-indigo-950/60 p-3 rounded-xl border border-indigo-800/50">
+            <div class="text-xs text-amber-300">Attendance %</div>
+            <div id="stat-percentage" class="text-2xl font-black text-amber-400 mt-1">86.7%</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Student Attendance Roster Table -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 flex justify-between items-center bg-slate-50">
+          <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+            <i class="fa-solid fa-list-check text-indigo-600"></i> Student Attendance Roster
+          </h3>
+          <div class="flex items-center gap-2 text-xs">
+            <button onclick="markAllStatus('Present')" class="text-emerald-700 hover:text-emerald-800 font-semibold underline">Mark All Present</button>
+            <span class="text-slate-300">|</span>
+            <button onclick="markAllStatus('Absent')" class="text-rose-700 hover:text-rose-800 font-semibold underline">Mark All Absent</button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm text-slate-600">
+            <thead class="bg-slate-100/75 text-xs uppercase font-bold text-slate-500">
+              <tr>
+                <th class="py-3 px-4">Roll</th>
+                <th class="py-3 px-4">Student</th>
+                <th class="py-3 px-4">Student ID</th>
+                <th class="py-3 px-4">Time</th>
+                <th class="py-3 px-4">Method</th>
+                <th class="py-3 px-4 text-center">Sync Status</th>
+                <th class="py-3 px-4 text-center">Attendance Status</th>
+                <th class="py-3 px-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="roster-table-body" class="divide-y divide-slate-100">
+              <!-- Dynamically populated rows -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================= -->
+    <!-- TAB 2: DASHBOARD & ANALYTICS (Daily, Monthly, Trends, Low Att.)   -->
+    <!-- ================================================================= -->
+    <section id="tab-dashboard" class="tab-content space-y-6">
+      <div class="flex justify-between items-center">
+        <div>
+          <h2 class="text-lg font-bold text-slate-800">Attendance Analytics & School Trends</h2>
+          <p class="text-xs text-slate-500">Comprehensive daily, weekly, and monthly attendance tracking</p>
+        </div>
+        <button onclick="exportCSV()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold px-3.5 py-2 rounded-lg flex items-center gap-2 shadow transition">
+          <i class="fa-solid fa-download"></i> Export CSV Report
+        </button>
+      </div>
+
+      <!-- Analytics Metric Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+          <div>
+            <div class="text-xs font-medium text-slate-500">Monthly Average (August)</div>
+            <div id="analytics-avg-rate" class="text-2xl font-black text-slate-800 mt-1">87.5%</div>
+            <div class="text-xs text-emerald-600 mt-1"><i class="fa-solid fa-arrow-trend-up"></i> Benchmarked on 15 Students</div>
+          </div>
+          <div class="p-3 bg-emerald-50 text-emerald-600 rounded-xl"><i class="fa-solid fa-calendar-check text-xl"></i></div>
+        </div>
+
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+          <div>
+            <div class="text-xs font-medium text-slate-500">Low Attendance Students (&lt;75%)</div>
+            <div id="analytics-low-count" class="text-2xl font-black text-rose-600 mt-1">2</div>
+            <div class="text-xs text-rose-600 mt-1"><i class="fa-solid fa-circle-exclamation"></i> Early intervention required</div>
+          </div>
+          <div class="p-3 bg-rose-50 text-rose-600 rounded-xl"><i class="fa-solid fa-user-xmark text-xl"></i></div>
+        </div>
+
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+          <div>
+            <div class="text-xs font-medium text-slate-500">Edge Sync Reliability</div>
+            <div class="text-2xl font-black text-indigo-600 mt-1">100%</div>
+            <div class="text-xs text-indigo-600 mt-1"><i class="fa-solid fa-database"></i> SQLite offline-first sync enabled</div>
+          </div>
+          <div class="p-3 bg-indigo-50 text-indigo-600 rounded-xl"><i class="fa-solid fa-cloud-arrow-up text-xl"></i></div>
+        </div>
+      </div>
+
+      <!-- Charts Section -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Daily Attendance Trend Chart -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h3 class="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-chart-area text-indigo-600"></i> Daily Attendance Trend (August 2026)
+          </h3>
+          <div class="h-64">
+            <canvas id="dailyTrendChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Monthly Comparison (June, July, August) -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h3 class="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-chart-column text-indigo-600"></i> Monthly Attendance Comparison
+          </h3>
+          <div class="h-64">
+            <canvas id="monthlyTrendChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Low Attendance Students Watchlist -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 bg-rose-50/50 border-b border-rose-100 flex justify-between items-center">
+          <h3 class="font-bold text-rose-800 text-sm flex items-center gap-2">
+            <i class="fa-solid fa-triangle-exclamation text-rose-600"></i> Low Attendance Students Watchlist (&lt; 75%)
+          </h3>
+          <span class="text-xs text-rose-600 font-medium">Automatic Teacher Alert</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm text-slate-600">
+            <thead class="bg-slate-50 text-xs uppercase font-bold text-slate-500">
+              <tr>
+                <th class="py-2.5 px-4">Student</th>
+                <th class="py-2.5 px-4">Roll</th>
+                <th class="py-2.5 px-4">Parent Phone</th>
+                <th class="py-2.5 px-4">Attendance %</th>
+                <th class="py-2.5 px-4">Absent Days</th>
+                <th class="py-2.5 px-4">Risk Level</th>
+                <th class="py-2.5 px-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="low-attendance-tbody" class="divide-y divide-slate-100">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================= -->
+    <!-- TAB 3: AI ATTENDANCE RISK PREDICTION (Scikit-Learn ML Model)      -->
+    <!-- ================================================================= -->
+    <section id="tab-ai-risk" class="tab-content space-y-6">
+      <div>
+        <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+          <i class="fa-solid fa-brain text-pink-500"></i> AI-Based Attendance Risk Prediction
+        </h2>
+        <p class="text-xs text-slate-500">Scikit-learn powered pattern analysis to identify students at risk of chronic absenteeism and early dropout.</p>
+      </div>
+
+      <!-- Featured Case Study Card: Ravi (Page 7 Specification Example) -->
+      <div class="bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 text-white p-6 rounded-2xl shadow-xl border border-indigo-700">
+        <div class="flex flex-wrap justify-between items-start gap-4 mb-4">
+          <div>
+            <span class="bg-rose-500/80 text-white text-xs font-bold px-2.5 py-1 rounded-full uppercase tracking-wider">High Risk Alert</span>
+            <h3 class="text-2xl font-black mt-2">Student: Ravi Kumar (ST101)</h3>
+            <p class="text-xs text-indigo-200">Class 8 - Section A • Historical Trajectory Analysis</p>
+          </div>
+          <div class="text-right">
+            <div class="text-xs text-indigo-300">Predicted Risk Level</div>
+            <div class="text-3xl font-black text-rose-400 mt-0.5">HIGH RISK</div>
+            <div class="text-xs text-emerald-400">Confidence: 100%</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-center my-4">
+          <div class="bg-slate-800/70 p-3 rounded-xl border border-slate-700">
+            <div class="text-xs text-slate-400">June Attendance</div>
+            <div class="text-xl font-bold text-emerald-400 mt-1">91%</div>
+          </div>
+          <div class="bg-slate-800/70 p-3 rounded-xl border border-slate-700">
+            <div class="text-xs text-slate-400">July Attendance</div>
+            <div class="text-xl font-bold text-amber-400 mt-1">78%</div>
+          </div>
+          <div class="bg-slate-800/70 p-3 rounded-xl border border-slate-700">
+            <div class="text-xs text-slate-400">August Attendance</div>
+            <div class="text-xl font-bold text-rose-400 mt-1">61%</div>
+          </div>
+          <div class="bg-slate-800/70 p-3 rounded-xl border border-slate-700">
+            <div class="text-xs text-slate-400">Trend Direction</div>
+            <div class="text-xl font-bold text-rose-400 mt-1 flex items-center justify-center gap-1">
+              <i class="fa-solid fa-arrow-trend-down"></i> Decreasing
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-indigo-950/80 p-3.5 rounded-xl border border-indigo-800 text-xs text-indigo-200 mt-4 flex items-start gap-3">
+          <i class="fa-solid fa-circle-info text-amber-400 text-base mt-0.5"></i>
+          <div>
+            <p class="font-semibold text-white">Recommended Teacher Action:</p>
+            <p>Consecutive 3-month attendance drop detected (91% &rarr; 78% &rarr; 61%). Initiate guardian counseling and schedule a home visit. Provide academic catch-up worksheet.</p>
+            <p class="mt-2 text-indigo-300 italic">"The prediction is intended as an early-warning indicator and should not be treated as a definitive judgment about a student."</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Class-wide AI Risk Evaluation Table -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+          <h3 class="font-bold text-slate-800 text-sm">Class 8-A AI Attendance Risk Overview</h3>
+          <button onclick="refreshAIRisk()" class="text-indigo-600 hover:text-indigo-800 text-xs font-semibold flex items-center gap-1">
+            <i class="fa-solid fa-rotate"></i> Re-evaluate All
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm text-slate-600">
+            <thead class="bg-slate-100/75 text-xs uppercase font-bold text-slate-500">
+              <tr>
+                <th class="py-2.5 px-4">Student</th>
+                <th class="py-2.5 px-4">Overall %</th>
+                <th class="py-2.5 px-4">June</th>
+                <th class="py-2.5 px-4">July</th>
+                <th class="py-2.5 px-4">August</th>
+                <th class="py-2.5 px-4">Trend</th>
+                <th class="py-2.5 px-4 text-center">AI Risk Level</th>
+                <th class="py-2.5 px-4">Recommended Action</th>
+              </tr>
+            </thead>
+            <tbody id="ai-risk-table-body" class="divide-y divide-slate-100">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Interactive AI Simulation Sandbox -->
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <h3 class="text-sm font-bold text-slate-800 mb-2 flex items-center gap-2">
+          <i class="fa-solid fa-sliders text-indigo-600"></i> Interactive Attendance Trajectory Simulator
+        </h3>
+        <p class="text-xs text-slate-500 mb-4">Adjust hypothetical monthly attendance percentages to observe real-time Scikit-Learn risk classification.</p>
+        
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Month 1 Rate (June %)</label>
+            <input type="number" id="sim-m1" value="91" min="10" max="100" class="w-full border border-slate-300 rounded-lg p-2 text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Month 2 Rate (July %)</label>
+            <input type="number" id="sim-m2" value="78" min="10" max="100" class="w-full border border-slate-300 rounded-lg p-2 text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Month 3 Rate (August %)</label>
+            <input type="number" id="sim-m3" value="61" min="10" max="100" class="w-full border border-slate-300 rounded-lg p-2 text-sm">
+          </div>
+        </div>
+
+        <button onclick="runSimulation()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs px-4 py-2 rounded-lg shadow transition">
+          Run AI Model Prediction
+        </button>
+
+        <div id="sim-result-box" class="mt-4 hidden p-4 rounded-xl border bg-slate-50 text-sm">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================= -->
+    <!-- TAB 4: PARENT NOTIFICATIONS (Absence SMS Dispatcher)              -->
+    <!-- ================================================================= -->
+    <section id="tab-notifications" class="tab-content space-y-6">
+      <div class="flex justify-between items-center">
+        <div>
+          <h2 class="text-lg font-bold text-slate-800">Parent Notification Center</h2>
+          <p class="text-xs text-slate-500">Automated SMS, Push & Voice absence alerts for parents/guardians</p>
+        </div>
+        <button onclick="sendBatchAbsenceAlerts()" class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-4 py-2 rounded-lg shadow transition flex items-center gap-2">
+          <i class="fa-solid fa-paper-plane"></i> Notify All Absentees Today
+        </button>
+      </div>
+
+      <!-- Notification Template Card (matches Page 6 specification) -->
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <h3 class="text-sm font-bold text-slate-800 mb-2">Automated SMS Template Preview</h3>
+        <div class="bg-slate-100 p-4 rounded-xl border border-slate-200 font-mono text-xs text-slate-700 max-w-lg">
+          <p>Dear Parent,</p>
+          <br>
+          <p>Your child <span class="bg-amber-200 px-1 rounded font-bold">[Student Name]</span> was marked absent from Class 8-A on <span class="bg-amber-200 px-1 rounded font-bold">31 August 2026</span>.</p>
+          <br>
+          <p>School Attendance System</p>
+        </div>
+        <p class="text-xs text-slate-500 mt-2">Delivery Channels supported: SMS (Default), Push Notification, Voice Broadcast.</p>
+      </div>
+
+      <!-- Notification Dispatch History -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+          <h3 class="font-bold text-slate-800 text-sm">Recent Notification Dispatch Log</h3>
+          <button onclick="loadNotificationsLog()" class="text-indigo-600 hover:text-indigo-800 text-xs font-semibold flex items-center gap-1">
+            <i class="fa-solid fa-rotate"></i> Refresh Log
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm text-slate-600">
+            <thead class="bg-slate-100/75 text-xs uppercase font-bold text-slate-500">
+              <tr>
+                <th class="py-2.5 px-4">Student</th>
+                <th class="py-2.5 px-4">Parent Phone</th>
+                <th class="py-2.5 px-4">Channel</th>
+                <th class="py-2.5 px-4">Message</th>
+                <th class="py-2.5 px-4">Time</th>
+                <th class="py-2.5 px-4 text-center">Status</th>
+              </tr>
+            </thead>
+            <tbody id="notifications-log-tbody" class="divide-y divide-slate-100">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================= -->
+    <!-- TAB 5: STUDENT ROSTER & QR CODES                                 -->
+    <!-- ================================================================= -->
+    <section id="tab-students" class="tab-content space-y-6">
+      <div class="flex justify-between items-center">
+        <div>
+          <h2 class="text-lg font-bold text-slate-800">Student Directory & Digital QR Badges</h2>
+          <p class="text-xs text-slate-500">Manage student profiles, parent contacts, and printable attendance QR codes</p>
+        </div>
+        <button onclick="openAddStudentModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow transition flex items-center gap-2">
+          <i class="fa-solid fa-user-plus"></i> Add New Student
+        </button>
+      </div>
+
+      <!-- Students Grid with QR Codes -->
+      <div id="students-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- Dynamically rendered student cards with QR codes -->
+      </div>
+    </section>
+
+    <!-- ADMIN TAB: TEACHER MANAGEMENT -->
+    <section id="tab-teachers" class="tab-content space-y-6">
+      <div>
+        <h2 class="text-lg font-bold text-slate-800">Teacher Management</h2>
+        <p class="text-xs text-slate-500">Create teacher profiles and login accounts. Only administrators can access this section.</p>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <form id="add-teacher-form" onsubmit="submitNewTeacher(event)" class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
+          <h3 class="font-bold text-slate-800">Add New Teacher</h3>
+          <label class="block text-xs font-medium text-slate-600">Full name
+            <input id="new-teacher-name" required maxlength="150" autocomplete="name" class="mt-1 w-full border border-slate-300 rounded-lg p-2 text-sm">
+          </label>
+          <label class="block text-xs font-medium text-slate-600">Email
+            <input id="new-teacher-email" type="email" required maxlength="150" autocomplete="email" class="mt-1 w-full border border-slate-300 rounded-lg p-2 text-sm">
+          </label>
+          <label class="block text-xs font-medium text-slate-600">Phone (optional)
+            <input id="new-teacher-phone" type="tel" maxlength="30" autocomplete="tel" class="mt-1 w-full border border-slate-300 rounded-lg p-2 text-sm">
+          </label>
+          <label class="block text-xs font-medium text-slate-600">Subject (optional)
+            <input id="new-teacher-subject" maxlength="100" class="mt-1 w-full border border-slate-300 rounded-lg p-2 text-sm">
+          </label>
+          <div class="border-t border-slate-100 pt-3">
+            <p class="text-xs font-semibold text-slate-700 mb-2">Teacher login details</p>
+            <label class="block text-xs font-medium text-slate-600">Username
+              <input id="new-teacher-username" required minlength="3" maxlength="100" autocomplete="off" class="mt-1 w-full border border-slate-300 rounded-lg p-2 text-sm">
+            </label>
+            <label class="block text-xs font-medium text-slate-600 mt-3">Temporary password (minimum 8 characters)
+              <input id="new-teacher-password" type="password" required minlength="8" maxlength="256" autocomplete="new-password" class="mt-1 w-full border border-slate-300 rounded-lg p-2 text-sm">
+            </label>
+          </div>
+          <button id="add-teacher-submit" type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-4 py-2.5 text-sm font-semibold">Create Teacher Account</button>
+          <p id="add-teacher-message" class="text-xs" role="status" aria-live="polite"></p>
+        </form>
+        <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-bold text-slate-800">Registered Teachers</h3>
+            <button type="button" onclick="loadTeachersList()" class="text-xs text-indigo-700 font-semibold hover:underline">Refresh list</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead class="text-xs text-slate-500 border-b"><tr><th class="py-2 pr-3">Name</th><th class="py-2 pr-3">Email</th><th class="py-2 pr-3">Subject</th><th class="py-2">Teacher ID</th></tr></thead>
+              <tbody id="teachers-table-body"><tr><td colspan="4" class="py-4 text-slate-400">Loading teachers...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ================================================================= -->
+  <!-- MODAL: ADD STUDENT                                                -->
+  <!-- ================================================================= -->
+  <div id="modal-add-student" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <form id="add-student-form" onsubmit="submitNewStudent(event)" class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+      <div class="flex justify-between items-center pb-3 border-b border-slate-200 mb-4">
+        <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+          <i class="fa-solid fa-user-plus text-indigo-600"></i> Add Student
+        </h3>
+        <button type="button" onclick="closeAddStudentModal()" class="text-slate-400 hover:text-slate-600 text-lg" aria-label="Close">&times;</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label class="text-xs font-medium text-slate-600">Student name
+          <input id="new-student-name" name="name" required maxlength="150" autocomplete="name" class="mt-1 w-full border border-slate-300 rounded-lg p-2 text-sm">
+        </label>
+        <label class="text-xs font-medium text-slate-600">Roll number
+          <input id="new-student-roll" name="roll_number" required maxlength="50" class="mt-1 w-full border border-slate-300 rounded-lg p-2 text-sm">
+        </label>
+        <label class="text-xs font-medium text-slate-600">Class
+          <select id="new-student-class" name="class_id" required class="mt-1 w-full border border-slate-300 rounded-lg p-2 text-sm"></select>
+        </label>
+        <label class="text-xs font-medium text-slate-600">Parent phone
+          <input id="new-student-phone" name="parent_phone" required maxlength="30" type="tel" autocomplete="tel" class="mt-1 w-full border border-slate-300 rounded-lg p-2 text-sm">
+        </label>
+      </div>
+      <div class="flex justify-end gap-2 mt-5">
+        <button type="button" onclick="closeAddStudentModal()" class="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+        <button id="add-student-submit" type="submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow">Add Student</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ================================================================= -->
+  <!-- MODAL: QR SCANNER / CODE ENTRY                                    -->
+  <!-- ================================================================= -->
+  <div id="modal-qr" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+      <div class="flex justify-between items-center pb-3 border-b border-slate-200 mb-4">
+        <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+          <i class="fa-solid fa-qrcode text-indigo-600"></i> QR Code Attendance Scanner
+        </h3>
+        <button onclick="closeQRModal()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+      </div>
+
+      <div class="text-center p-4 bg-slate-50 border-2 border-dashed border-indigo-200 rounded-xl mb-4">
+        <div class="w-16 h-16 mx-auto mb-2 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center text-2xl">
+          <i class="fa-solid fa-camera"></i>
+        </div>
+        <p class="text-xs font-semibold text-slate-700">Scan Student ID QR Code</p>
+        <p class="text-xs text-slate-500 mt-1">Point device camera or choose a student below to instantly mark attendance.</p>
+      </div>
+
+      <!-- Instant Quick-Select for rapid classroom testing -->
+      <div class="mb-4">
+        <label class="block text-xs font-medium text-slate-600 mb-1">Quick Scan Student (Select or enter code):</label>
+        <select id="qr-quick-student-select" class="w-full border border-slate-300 rounded-lg p-2 text-sm mb-2">
+          <!-- Filled dynamically -->
+        </select>
+        <input type="text" id="qr-input-manual" placeholder="Or enter Student ID (e.g. ST101)" class="w-full border border-slate-300 rounded-lg p-2 text-sm">
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button onclick="closeQRModal()" class="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+        <button onclick="submitQRScan()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow">Mark Attendance</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================= -->
+  <!-- MODAL: FACE RECOGNITION ATTENDANCE                                -->
+  <!-- ================================================================= -->
+  <div id="modal-face" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+      <div class="flex justify-between items-center pb-3 border-b border-slate-200 mb-4">
+        <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+          <i class="fa-solid fa-camera text-violet-600"></i> Face Recognition Attendance
+        </h3>
+        <button onclick="closeFaceModal()" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+      </div>
+
+      <div class="text-center p-4 bg-violet-50/60 border-2 border-dashed border-violet-200 rounded-xl mb-4">
+        <div class="w-16 h-16 mx-auto mb-2 bg-violet-100 text-violet-600 rounded-full flex items-center justify-center text-2xl">
+          <i class="fa-solid fa-id-badge"></i>
+        </div>
+        <p class="text-xs font-semibold text-slate-700">OpenCV Face Matching</p>
+        <p class="text-xs text-slate-500 mt-1">Computer vision detection & embedding verification against registered student profiles.</p>
+      </div>
+
+      <div class="mb-4">
+        <label class="block text-xs font-medium text-slate-600 mb-1">Select Student Face to Verify:</label>
+        <select id="face-quick-student-select" class="w-full border border-slate-300 rounded-lg p-2 text-sm">
+          <!-- Filled dynamically -->
+        </select>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button onclick="closeFaceModal()" class="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+        <button onclick="submitFaceRecognition()" class="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-lg text-xs font-bold shadow">Verify & Mark</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Pill -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl text-xs flex items-center gap-3 z-50">
+    <i id="toast-icon" class="fa-solid fa-circle-check text-emerald-400 text-base"></i>
+    <span id="toast-message">Operation successful</span>
+  </div>
+
+  <!-- Application Script -->
+  <script src="/static/js/app.js?v=2.1.0"></script>
+
+  <div id="login-overlay" class="fixed inset-0 z-[100] bg-slate-950/80 flex items-center justify-center p-4">
+    <form id="login-form" onsubmit="handleLogin(event)" class="w-full max-w-md bg-white rounded-2xl shadow-2xl p-8 space-y-5">
+      <div class="text-center"><div class="text-indigo-700 text-4xl mb-2"><i class="fa-solid fa-graduation-cap"></i></div>
+        <h2 class="text-2xl font-bold text-slate-900">Teacher / Admin Login</h2>
+        <p class="text-sm text-slate-500 mt-1">Sign in to access the attendance system</p></div>
+      <div><label for="login-username" class="block text-sm font-medium text-slate-700 mb-1">Username</label>
+        <input id="login-username" name="username" autocomplete="username" required class="w-full border rounded-lg px-3 py-2" /></div>
+      <div><label for="login-password" class="block text-sm font-medium text-slate-700 mb-1">Password</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required class="w-full border rounded-lg px-3 py-2" /></div>
+      <p id="login-error" class="hidden text-sm text-rose-600" role="alert"></p>
+      <button id="login-submit" type="submit" class="w-full bg-indigo-700 hover:bg-indigo-800 text-white font-semibold rounded-lg py-2.5">Sign in</button>
+    </form>
+  </div>
+
+</body>
+</html>
